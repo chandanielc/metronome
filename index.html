@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Metronome">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14213d">
+<title>Metronome</title>
+<style>
+  :root {
+    --bg: #14213d;
+    --panel: #1f2f54;
+    --text: #f4f1e8;
+    --muted: #9fb0d0;
+    --beat: #ffb703;
+    --accent: #fb5607;
+    --go: #2ec4b6;
+    --stop: #ef476f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    display: flex; align-items: center; justify-content: center;
+    padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+             max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  }
+  main {
+    width: min(100%, 720px);
+    display: flex; flex-direction: column; align-items: center;
+    gap: clamp(18px, 4.5vh, 44px);
+  }
+
+  #dots { display: flex; gap: clamp(10px, 3vw, 28px); justify-content: center; width: 100%; }
+  .dot {
+    flex: 0 1 clamp(40px, 13vmin, 110px);
+    aspect-ratio: 1; border-radius: 50%;
+    background: var(--panel);
+    border: 4px solid transparent;
+  }
+  .dot:first-child { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .dot.on { background: var(--beat); animation: pop .18s ease-out; }
+  .dot:first-child.on { background: var(--accent); border-color: var(--accent); }
+  @keyframes pop { from { transform: scale(1.25); } to { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .dot.on { animation: none; } }
+
+  #tempo { text-align: center; line-height: 1; }
+  #bpm { font-size: clamp(88px, 24vmin, 200px); font-weight: 800; font-variant-numeric: tabular-nums; }
+  #tempo span { display: block; margin-top: 6px; color: var(--muted); font-size: clamp(16px, 2.6vmin, 24px); font-weight: 600; letter-spacing: .04em; }
+
+  .row { display: flex; align-items: center; gap: 16px; width: 100%; }
+  button {
+    font: inherit; color: inherit; border: 0; cursor: pointer;
+    background: var(--panel); border-radius: 20px;
+    min-width: 72px; min-height: 72px;
+    font-size: 36px; font-weight: 700;
+  }
+  button:active { filter: brightness(1.25); }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--beat); outline-offset: 3px; }
+
+  input[type=range] {
+    flex: 1; min-width: 0; height: 72px; margin: 0;
+    -webkit-appearance: none; appearance: none; background: transparent;
+  }
+  input[type=range]::-webkit-slider-runnable-track { height: 14px; border-radius: 7px; background: var(--panel); }
+  input[type=range]::-moz-range-track { height: 14px; border-radius: 7px; background: var(--panel); }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 48px; height: 48px; margin-top: -17px;
+    border-radius: 50%; background: var(--beat); border: 0;
+  }
+  input[type=range]::-moz-range-thumb { width: 48px; height: 48px; border-radius: 50%; background: var(--beat); border: 0; }
+
+  #beats { justify-content: center; }
+  #beats .label { color: var(--muted); font-size: 20px; font-weight: 600; margin-right: 4px; }
+  #beats button { font-size: 28px; }
+  #beats button[aria-pressed=true] { background: var(--beat); color: var(--bg); }
+
+  #toggle {
+    width: 100%; min-height: clamp(88px, 15vh, 130px);
+    border-radius: 32px; background: var(--go); color: var(--bg);
+    font-size: clamp(32px, 6vmin, 52px); font-weight: 800; letter-spacing: .02em;
+  }
+  #toggle.playing { background: var(--stop); color: var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <div id="dots" aria-hidden="true"></div>
+
+  <div id="tempo"><div id="bpm">100</div><span>beats per minute</span></div>
+
+  <div class="row">
+    <button id="slower" aria-label="Slower">−</button>
+    <input id="slider" type="range" min="40" max="208" value="100" aria-label="Tempo">
+    <button id="faster" aria-label="Faster">+</button>
+  </div>
+
+  <div class="row" id="beats">
+    <span class="label">Beats</span>
+    <button data-beats="2">2</button>
+    <button data-beats="3">3</button>
+    <button data-beats="4">4</button>
+    <button data-beats="6">6</button>
+  </div>
+
+  <button id="toggle">Start</button>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const MIN = 40, MAX = 208;
+let ctx, timer, wakeLock;
+let playing = false, bpm = 100, beats = 4;
+let beat = 0, nextTime = 0, queue = [];
+
+function setBpm(v) {
+  bpm = Math.min(MAX, Math.max(MIN, Math.round(v)));
+  $('bpm').textContent = bpm;
+  $('slider').value = bpm;
+}
+
+function setBeats(n) {
+  beats = n; beat = 0; queue = [];
+  $('dots').innerHTML = '<div class="dot"></div>'.repeat(n);
+  document.querySelectorAll('#beats button').forEach(b =>
+    b.setAttribute('aria-pressed', b.dataset.beats == n));
+}
+
+function click(time, accent) {
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.frequency.value = accent ? 1568 : 1047;
+  gain.gain.setValueAtTime(0.0001, time);
+  gain.gain.exponentialRampToValueAtTime(1, time + 0.002);
+  gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.06);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(time); osc.stop(time + 0.07);
+}
+
+// Clicks are scheduled slightly ahead on the audio clock, so timing does not
+// depend on how punctually this timer fires.
+function schedule() {
+  while (nextTime < ctx.currentTime + 0.1) {
+    click(nextTime, beat === 0);
+    queue.push({ beat, time: nextTime });
+    nextTime += 60 / bpm;
+    beat = (beat + 1) % beats;
+  }
+}
+
+function draw() {
+  if (!playing) return;
+  const dots = $('dots').children;
+  while (queue.length && queue[0].time <= ctx.currentTime) {
+    const b = queue.shift().beat;
+    for (const d of dots) d.classList.remove('on');
+    dots[b]?.classList.add('on');
+  }
+  requestAnimationFrame(draw);
+}
+
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+}
+
+function start() {
+  ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+  // Lets the click play even when the iPad is in silent mode (Safari 16.4+).
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  ctx.resume();
+  playing = true; beat = 0; queue = [];
+  nextTime = ctx.currentTime + 0.06;
+  schedule();
+  timer = setInterval(schedule, 25);
+  requestAnimationFrame(draw);
+  keepAwake();
+  $('toggle').textContent = 'Stop';
+  $('toggle').classList.add('playing');
+}
+
+function stop() {
+  playing = false;
+  clearInterval(timer);
+  ctx.suspend();               // drops clicks that were already scheduled
+  wakeLock?.release(); wakeLock = null;
+  for (const d of $('dots').children) d.classList.remove('on');
+  $('toggle').textContent = 'Start';
+  $('toggle').classList.remove('playing');
+}
+
+$('toggle').onclick = () => playing ? stop() : start();
+$('slower').onclick = () => setBpm(bpm - 1);
+$('faster').onclick = () => setBpm(bpm + 1);
+$('slider').oninput = e => setBpm(+e.target.value);
+document.querySelectorAll('#beats button').forEach(b =>
+  b.onclick = () => setBeats(+b.dataset.beats));
+
+// The screen wake lock is released when the page is hidden; take it again on return.
+document.addEventListener('visibilitychange', () => {
+  if (playing && document.visibilityState === 'visible') keepAwake();
+});
+
+setBeats(4);
+</script>
+</body>
+</html>

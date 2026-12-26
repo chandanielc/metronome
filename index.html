@@ -136,12 +136,15 @@ function setBeats(n) {
 
 function click(time, accent) {
   const osc = ctx.createOscillator(), gain = ctx.createGain();
+  // A square wave with a slower fade is much louder on small speakers than a
+  // sine at the same peak level, which is already the maximum.
+  osc.type = 'square';
   osc.frequency.value = accent ? 1568 : 1047;
   gain.gain.setValueAtTime(0.0001, time);
   gain.gain.exponentialRampToValueAtTime(1, time + 0.002);
-  gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.06);
+  gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.12);
   osc.connect(gain).connect(ctx.destination);
-  osc.start(time); osc.stop(time + 0.07);
+  osc.start(time); osc.stop(time + 0.13);
 }
 
 // Clicks are scheduled slightly ahead on the audio clock, so timing does not

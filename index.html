@@ -22,41 +22,47 @@
     --stop: #ef476f;
   }
   * { box-sizing: border-box; }
-  html { height: 100%; }
+  html { height: 100%; overscroll-behavior: none; }
   body {
-    min-height: 100%; min-height: 100dvh; margin: 0;
+    min-height: 100%; min-height: 100svh; margin: 0;
+    overscroll-behavior: none;
     background: var(--bg);
     color: var(--text);
     font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
     -webkit-user-select: none; user-select: none;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     display: flex; align-items: center; justify-content: center;
-    padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
-             max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+             max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   }
   main {
     width: min(100%, 720px);
     display: flex; flex-direction: column; align-items: center;
-    gap: clamp(14px, 3.5vh, 36px);
+    gap: clamp(10px, 2.5svh, 30px);
   }
 
-  #dots { display: flex; gap: clamp(10px, 3vw, 28px); justify-content: center; width: 100%; }
+  #dots { display: flex; gap: clamp(8px, 2.5vw, 24px); justify-content: center; width: 100%; contain: layout style; }
   .dot {
-    flex: 0 1 clamp(40px, 13vmin, 110px);
-    aspect-ratio: 1; border-radius: 50%;
+    flex: 0 0 auto;
+    width: clamp(32px, 11svmin, 96px);
+    height: clamp(32px, 11svmin, 96px);
+    border-radius: 50%;
     background: var(--panel);
     border: 4px solid transparent;
+    will-change: transform;
+    transform: translateZ(0);
   }
   .dot:first-child { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
   .dot.on { background: var(--beat); animation: pop .18s ease-out; }
   .dot:first-child.on { background: var(--accent); border-color: var(--accent); }
-  @keyframes pop { from { transform: scale(1.25); } to { transform: scale(1); } }
+  @keyframes pop { from { transform: translateZ(0) scale(1.25); } to { transform: translateZ(0) scale(1); } }
   @media (prefers-reduced-motion: reduce) { .dot.on { animation: none; } }
 
-  #tempo { text-align: center; line-height: 1; }
-  #bpm { font-size: clamp(88px, 24vmin, 200px); font-weight: 800; font-variant-numeric: tabular-nums; }
-  #tempo span { display: block; margin-top: 6px; color: var(--muted); font-size: clamp(16px, 2.6vmin, 24px); font-weight: 600; letter-spacing: .04em; }
+  #tempo { text-align: center; line-height: 1; contain: layout style; transform: translateZ(0); }
+  #bpm { font-size: clamp(80px, 20svmin, 180px); font-weight: 800; font-variant-numeric: tabular-nums; }
+  #tempo span { display: block; margin-top: 6px; color: var(--muted); font-size: clamp(16px, 2.4svmin, 22px); font-weight: 600; letter-spacing: .04em; }
 
   .row { display: flex; align-items: center; gap: 16px; width: 100%; }
   button {
@@ -65,7 +71,7 @@
     min-width: 72px; min-height: 72px;
     font-size: 36px; font-weight: 700;
   }
-  button:active { filter: brightness(1.25); }
+  button:active { box-shadow: inset 0 0 0 999px rgb(255 255 255 / .18); }
   button:focus-visible, input:focus-visible { outline: 3px solid var(--beat); outline-offset: 3px; }
 
   input[type=range] {
@@ -93,9 +99,9 @@
   #beats button[aria-pressed=true] { background: var(--beat); color: var(--bg); }
 
   #toggle {
-    width: 100%; min-height: clamp(88px, 15vh, 130px);
+    width: 100%; min-height: clamp(76px, 13svh, 120px);
     border-radius: 32px; background: var(--go); color: var(--bg);
-    font-size: clamp(32px, 6vmin, 52px); font-weight: 800; letter-spacing: .02em;
+    font-size: clamp(32px, 5.5svmin, 52px); font-weight: 800; letter-spacing: .02em;
   }
   #toggle.playing { background: var(--stop); color: var(--text); }
 </style>
@@ -133,7 +139,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const MIN = 40, MAX = 208;
-let ctx, timer, wakeLock;
+let ctx, timer, raf, wakeLock;
 let playing = false, bpm = 100, beats = 4;
 let beat = 0, nextTime = 0, queue = [];
 
@@ -184,7 +190,7 @@ function draw() {
     for (const d of dots) d.classList.remove('on');
     dots[b]?.classList.add('on');
   }
-  requestAnimationFrame(draw);
+  raf = requestAnimationFrame(draw);
 }
 
 async function keepAwake() {
@@ -200,7 +206,8 @@ function start() {
   nextTime = ctx.currentTime + 0.06;
   schedule();
   timer = setInterval(schedule, 25);
-  requestAnimationFrame(draw);
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(draw);
   keepAwake();
   $('toggle').textContent = 'Stop';
   $('toggle').classList.add('playing');
@@ -209,6 +216,8 @@ function start() {
 function stop() {
   playing = false;
   clearInterval(timer);
+  cancelAnimationFrame(raf);
+  queue = [];
   ctx.suspend();               // drops clicks that were already scheduled
   wakeLock?.release(); wakeLock = null;
   for (const d of $('dots').children) d.classList.remove('on');
